@@ -1,41 +1,167 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html>
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>gm400-ble-remote</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GM400 BLE Remote</title>
+  <style>
+    body { font-family: Arial; background:#1a1a1a; color:#fff; margin:0; padding:20px; }
+    .container { max-width: 420px; margin: 0 auto; }
+    .title { text-align:center; margin-bottom:12px; color:#ffcc00; }
+
+    .card { background:#2a2a2a; padding:14px; border-radius:12px; margin-bottom:14px; }
+    .row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .pill { padding:6px 10px; border-radius:999px; background:#444; font-size:12px; }
+    .ok { background:#006b2d; }
+    .bad { background:#6b0000; }
+
+    .status { background:#333; padding:14px; border-radius:12px; margin-bottom:14px; }
+    .status-item { display:flex; justify-content:space-between; margin:6px 0; }
+    .status-value { font-weight:bold; color:#00ff00; }
+
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
+    button { padding:18px; border:none; border-radius:12px; color:#fff; font-weight:bold; font-size:16px; cursor:pointer; }
+    .lock { background:#cc0000; }
+    .unlock { background:#00cc00; }
+    .engine { background:#0066cc; grid-column: span 2; }
+    .ble { background:#7a4cff; padding:12px 16px; font-size:14px; }
+    .gray { background:#666; font-size:14px; padding:14px; }
+
+    .small { font-size:13px; opacity:0.9; margin-top:8px; line-height:1.35; }
+    code { background:#111; padding:2px 6px; border-radius:6px; }
+  </style>
 </head>
 <body>
-  <header>
-    <h1>GM400 BLE Remote</h1>
-    <p>Web interface placeholder for the gm400-ble-remote project.</p>
-  </header>
+<div class="container">
+  <h1 class="title">GM400 BLE Remote</h1>
 
-  <main>
-    <section id="status">
-      <h2>Connection Status</h2>
-      <p id="conn">Not connected</p>
-      <button id="connect">Connect</button>
-    </section>
+  <div class="card">
+    <div class="row">
+      <button class="ble" onclick="connectBLE()">Connect BLE</button>
+      <span id="bleState" class="pill bad">BLE: DISCONNECTED</span>
+    </div>
+    <div class="small" id="hint"></div>
+  </div>
 
-    <section id="controls">
-      <h2>Controls</h2>
-      <div class="buttons">
-        <button id="btn-up">Up</button>
-        <button id="btn-down">Down</button>
-        <button id="btn-left">Left</button>
-        <button id="btn-right">Right</button>
-      </div>
-    </section>
-  </main>
+  <div class="status">
+    <div class="status-item"><span>Door Locks:</span><span class="status-value" id="lockStatus">...</span></div>
+    <div class="status-item"><span>Engine:</span><span class="status-value" id="engineStatus">...</span></div>
+    <div class="status-item"><span>Windows:</span><span class="status-value" id="windowStatus">...</span></div>
+    <div class="status-item"><span>Runtime:</span><span class="status-value" id="runtimeStatus">...</span></div>
+  </div>
 
-  <script>
-    // Minimal client-side placeholder for BLE actions
-    document.getElementById('connect').addEventListener('click', () => {
-      document.getElementById('conn').textContent = 'Connecting... (placeholder)';
-      // TODO: implement Web Bluetooth / backend integration
+  <div class="grid">
+    <button class="lock" onclick="send('lock')">LOCK</button>
+    <button class="unlock" onclick="send('unlock')">UNLOCK</button>
+    <button class="engine" onclick="send('engine')">ENGINE</button>
+    <button class="gray" onclick="send('windows_up')">WIN UP</button>
+    <button class="gray" onclick="send('windows_down')">WIN DOWN</button>
+    <button class="gray" onclick="send('silent_lock')">S.LOCK</button>
+    <button class="gray" onclick="send('silent_unlock')">S.UNLOCK</button>
+  </div>
+
+  <div class="small">
+    Commands are plain text (UTF-8): <code>lock</code>, <code>unlock</code>, <code>engine</code>, etc.<br>
+    This page uses BLE only (no Wi-Fi). Your ESP32 Wi-Fi page can stay separate.
+  </div>
+</div>
+
+<script>
+  // Must match your ESP32 sketch
+  const DEVICE_NAME  = "GM400-REMOTE";
+  const SERVICE_UUID = "6f8a0001-2f7b-4f2b-9c6c-1f2e3a4b5c6d";
+  const CMD_UUID     = "6f8a0002-2f7b-4f2b-9c6c-1f2e3a4b5c6d";
+  const STAT_UUID    = "6f8a0003-2f7b-4f2b-9c6c-1f2e3a4b5c6d";
+
+  let dev = null, server = null, cmdChr = null, statChr = null;
+
+  function setBle(ok, msg) {
+    const el = document.getElementById("bleState");
+    el.textContent = msg;
+    el.className = "pill " + (ok ? "ok" : "bad");
+  }
+
+  function parseStatusText(s) {
+    // ESP32 sends: "L:1 E:0 W:1 R:3"
+    const m = {};
+    s.split(/\s+/).forEach(tok => {
+      const [k,v] = tok.split(":");
+      if (k && v != null) m[k] = v;
     });
-  </script>
+
+    const locked = (m["L"] === "1");
+    const engine = (m["E"] === "1");
+    const windows = (m["W"] === "1");
+    const runtime = m["R"] || "0";
+
+    document.getElementById("lockStatus").textContent = locked ? "LOCKED" : "UNLOCKED";
+    document.getElementById("engineStatus").textContent = engine ? "RUNNING" : "OFF";
+    document.getElementById("windowStatus").textContent = windows ? "UP" : "DOWN";
+    document.getElementById("runtimeStatus").textContent = engine ? (runtime + " min") : "0";
+  }
+
+  async function connectBLE() {
+    try {
+      if (!navigator.bluetooth) {
+        setBle(false, "BLE: NOT SUPPORTED");
+        document.getElementById("hint").textContent =
+          "WebBLE not available in this browser. Use Bluefy on iOS.";
+        return;
+      }
+
+      setBle(false, "BLE: PICK DEVICE…");
+      dev = await navigator.bluetooth.requestDevice({
+        filters: [{ name: DEVICE_NAME }],
+        optionalServices: [SERVICE_UUID]
+      });
+
+      dev.addEventListener("gattserverdisconnected", () => {
+        cmdChr = null; statChr = null; server = null;
+        setBle(false, "BLE: DISCONNECTED");
+      });
+
+      server = await dev.gatt.connect();
+      const svc = await server.getPrimaryService(SERVICE_UUID);
+
+      cmdChr = await svc.getCharacteristic(CMD_UUID);
+      statChr = await svc.getCharacteristic(STAT_UUID);
+
+      // Subscribe to status notifications
+      await statChr.startNotifications();
+      statChr.addEventListener("characteristicvaluechanged", (ev) => {
+        const val = ev.target.value;
+        const txt = new TextDecoder().decode(val);
+        parseStatusText(txt);
+      });
+
+      setBle(true, "BLE: CONNECTED");
+      document.getElementById("hint").textContent =
+        "Connected to " + DEVICE_NAME + ". Buttons now send commands over BLE.";
+    } catch (e) {
+      console.log(e);
+      setBle(false, "BLE: FAILED");
+      document.getElementById("hint").textContent =
+        "BLE failed. Make sure Bluetooth is on and Bluefy has Bluetooth permission. Try again close to the ESP32.";
+    }
+  }
+
+  async function send(cmd) {
+    if (!cmdChr) {
+      setBle(false, "BLE: NOT CONNECTED");
+      return;
+    }
+    try {
+      await cmdChr.writeValue(new TextEncoder().encode(cmd));
+    } catch (e) {
+      console.log(e);
+      setBle(false, "BLE: ERROR");
+    }
+  }
+
+  // Initial placeholders
+  document.getElementById("lockStatus").textContent = "...";
+  document.getElementById("engineStatus").textContent = "...";
+  document.getElementById("windowStatus").textContent = "...";
+  document.getElementById("runtimeStatus").textContent = "...";
+</script>
 </body>
 </html>
