@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>gm400-ble-remote</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>GM400 BLE Remote</h1>
+    <p>Web interface placeholder for the gm400-ble-remote project.</p>
+  </header>
+
+  <main>
+    <section id="status">
+      <h2>Connection Status</h2>
+      <p id="conn">Not connected</p>
+      <button id="connect">Connect</button>
+    </section>
+
+    <section id="controls">
+      <h2>Controls</h2>
+      <div class="buttons">
+        <button id="btn-up">Up</button>
+        <button id="btn-down">Down</button>
+        <button id="btn-left">Left</button>
+        <button id="btn-right">Right</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Minimal client-side placeholder for BLE actions
+    document.getElementById('connect').addEventListener('click', () => {
+      document.getElementById('conn').textContent = 'Connecting... (placeholder)';
+      // TODO: implement Web Bluetooth / backend integration
+    });
+  </script>
+</body>
+</html>
